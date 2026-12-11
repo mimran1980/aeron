@@ -46,6 +46,8 @@ int aeron_uri_string_builder_put_int64(aeron_uri_string_builder_t *builder, cons
 
 const char *aeron_uri_string_builder_get(aeron_uri_string_builder_t *builder, const char *key);
 
+/* Renders the uri into buffer. Returns 0 on success, -1 when the uri does not fit.
+ * Never writes past buffer_len bytes, and NUL-terminates the result when buffer_len > 0. */
 int aeron_uri_string_builder_sprint(aeron_uri_string_builder_t *builder, char *buffer, size_t buffer_len);
 
 int aeron_uri_string_builder_set_initial_position(

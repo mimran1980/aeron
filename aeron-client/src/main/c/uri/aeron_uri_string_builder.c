@@ -250,13 +250,14 @@ static void aeron_uri_string_builder_print(void *clientd, const char *key, size_
         return;
     }
 
-    int result = snprintf(
-        ctx->buffer + ctx->offset, ctx->buffer_len - ctx->offset, "%s%s=%s", ctx->delimiter, entry->key, entry->value);
+    size_t remaining = ctx->buffer_len - ctx->offset;
+    int result = snprintf(ctx->buffer + ctx->offset, remaining, "%s%s=%s", ctx->delimiter, entry->key, entry->value);
 
-    if (result < 0)
+    if (result < 0 || (size_t)result >= remaining)
     {
-        ctx->result = result;
-        AERON_SET_ERR(result, "Failed to print next uri item: %s", entry->key);
+        ctx->buffer[ctx->buffer_len - 1] = '\0';
+        ctx->result = -1;
+        AERON_SET_ERR(result < 0 ? result : ENOSPC, "Failed to print next uri item: %s", entry->key);
         return;
     }
 
@@ -266,14 +267,6 @@ static void aeron_uri_string_builder_print(void *clientd, const char *key, size_
 
 int aeron_uri_string_builder_sprint(aeron_uri_string_builder_t *builder, char *buffer, size_t buffer_len)
 {
-    aeron_uri_string_builder_print_context_t ctx;
-
-    ctx.buffer = buffer;
-    ctx.buffer_len = buffer_len;
-    ctx.offset = 0;
-    ctx.result = 0;
-    ctx.delimiter = "?";
-
     aeron_uri_string_builder_entry_t *entry;
 
     entry = aeron_str_to_ptr_hash_map_get(
@@ -283,14 +276,19 @@ int aeron_uri_string_builder_sprint(aeron_uri_string_builder_t *builder, char *b
 
     if (NULL != entry)
     {
-        int result = snprintf(ctx.buffer + ctx.offset, ctx.buffer_len - ctx.offset, "%s:", entry->value);
-        if (result < 0)
+        int result = snprintf(buffer, buffer_len, "%s:", entry->value);
+        if (result < 0 || (size_t)result >= buffer_len)
         {
-            AERON_SET_ERR(result, "Failed to print uri prefix: %s", entry->value);
+            if (buffer_len > 0)
+            {
+                buffer[buffer_len - 1] = '\0';
+            }
+            AERON_SET_ERR(result < 0 ? result : ENOSPC, "Failed to print uri prefix: %s", entry->value);
             return -1;
         }
 
-        ctx.offset += (size_t)result;
+        buffer += (size_t)result;
+        buffer_len -= (size_t)result;
     }
 
     entry = aeron_str_to_ptr_hash_map_get(
@@ -300,18 +298,31 @@ int aeron_uri_string_builder_sprint(aeron_uri_string_builder_t *builder, char *b
 
     if (NULL == entry)
     {
+        if (buffer_len > 0)
+        {
+            *buffer = '\0';
+        }
         AERON_SET_ERR(EINVAL, "%s", "No media defined in the uri");
         return -1;
     }
 
-    int result = snprintf(ctx.buffer + ctx.offset, ctx.buffer_len - ctx.offset, "aeron:%s", entry->value);
-    if (result < 0)
+    int result = snprintf(buffer, buffer_len, "aeron:%s", entry->value);
+    if (result < 0 || (size_t)result >= buffer_len)
     {
-        AERON_SET_ERR(result, "Failed to print uri media: %s", entry->value);
+        if (buffer_len > 0)
+        {
+            buffer[buffer_len - 1] = '\0';
+        }
+        AERON_SET_ERR(result < 0 ? result : ENOSPC, "Failed to print uri media: %s", entry->value);
         return -1;
     }
 
-    ctx.offset += (size_t)result;
+    aeron_uri_string_builder_print_context_t ctx;
+    ctx.buffer = buffer;
+    ctx.buffer_len = buffer_len;
+    ctx.offset = (size_t)result;
+    ctx.result = 0;
+    ctx.delimiter = "?";
 
     aeron_str_to_ptr_hash_map_for_each(&builder->params, aeron_uri_string_builder_print, &ctx);
 
